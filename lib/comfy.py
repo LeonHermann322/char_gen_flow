@@ -1,0 +1,120 @@
+"""Shared ComfyUI client helpers for char_gen_flow steps (standard library only).
+
+Paths come from the environment with machine defaults:
+  COMFY_SERVER  ComfyUI server URL          (default http://127.0.0.1:8188)
+  COMFY_SHARED  ComfyUI-Shared folder       (input/output live inside it)
+  COMFY_VL_MODEL vision model for AILab_QwenVL (default Qwen3-VL-4B-Instruct, FP16;
+                the -FP8 variant needs an untrusted hub kernel and fails to load)
+"""
+import json
+import os
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+SERVER = os.environ.get("COMFY_SERVER", "http://127.0.0.1:8188")
+SHARED = Path(os.environ.get(
+    "COMFY_SHARED", r"C:\Users\Leon\AppData\Local\Comfy-Desktop\ComfyUI-Shared"))
+INPUT_DIR = SHARED / "input"
+OUT_ROOT = SHARED / "output"
+VL_MODEL = os.environ.get("COMFY_VL_MODEL", "Qwen3-VL-4B-Instruct")
+CAP_SUB = "char_prep"                   # SaveText subfolder for VL outputs
+# Negative prompt carried over from the stock "Qwen Image 2.1 - Single Image"
+# workflow (verified 2026-12-16); only active when cfg > 1. Override: COMFY_NEGATIVE.
+NEGATIVE = os.environ.get(
+    "COMFY_NEGATIVE",
+    "bad hands, bad anatomy, ugly, deformed, (face asymmetry, eyes asymmetry, "
+    "deformed eyes, deformed mouth), blurry, lowres, jpeg artifacts, "
+    "(plastic skin:1.4), (smooth skin:1.3), (airbrushed:1.3), young, baby face, childlike")
+
+
+def post(path, payload):
+    req = urllib.request.Request(f"{SERVER}{path}", data=json.dumps(payload).encode(),
+                                 headers={"Content-Type": "application/json"})
+    return json.loads(urllib.request.urlopen(req, timeout=30).read())
+
+
+def post_retry(path, payload, minutes=15):
+    """POST that survives ComfyUI restarts (queueing fails while the server boots)."""
+    t0 = time.time()
+    while True:
+        try:
+            return post(path, payload)
+        except Exception as ex:
+            if time.time() - t0 > minutes * 60:
+                raise
+            print("   queue failed, server restarting? retrying in 30s:", str(ex)[:80], flush=True)
+            time.sleep(30)
+
+
+def wait(ids, timeout):
+    """Poll /history until every prompt id finished; tolerant of restarts."""
+    t0 = time.time()
+    warned = False
+    while time.time() - t0 < timeout:
+        time.sleep(5)
+        for pid in list(ids):
+            try:
+                h = json.loads(urllib.request.urlopen(f"{SERVER}/history/{pid}", timeout=20).read())
+            except urllib.error.HTTPError as ex:
+                if ex.code == 404:
+                    print("   LOST (history gone after restart)", pid[:8], flush=True)
+                    ids.discard(pid)
+                continue
+            except Exception:
+                if not warned:
+                    print("   server unreachable, polling until it returns...", flush=True)
+                    warned = True
+                continue
+            warned = False
+            e = h.get(pid)
+            if e:
+                st = e.get("status", {}).get("status_str")
+                files = [im["filename"] for o in e.get("outputs", {}).values()
+                         for im in o.get("images", [])]
+                if st != "success":
+                    print("   FAIL", pid[:8], e.get("status", {}).get("messages", [])[:2], flush=True)
+                else:
+                    print("   ok", pid[:8], len(files), "images", flush=True)
+                ids.discard(pid)
+        if not ids:
+            return
+    print("   TIMEOUT, still queued:", len(ids), flush=True)
+
+
+def vl_text(image, instruction, max_tokens, tag, model=None):
+    """One AILab_QwenVL call through ComfyUI; returns the generated text.
+
+    `image` is a filename inside the ComfyUI input folder."""
+    api = {
+        "1": {"class_type": "LoadImage", "inputs": {"image": image, "upload": "image"}},
+        "2": {"class_type": "AILab_QwenVL", "inputs": {
+            "model_name": model or VL_MODEL, "quantization": "None (FP16)",
+            "attention_mode": "auto", "preset_prompt": "\U0001f5bc\ufe0f Simple Description",
+            "custom_prompt": instruction, "max_tokens": max_tokens,
+            "keep_model_loaded": True, "seed": 1, "image": ["1", 0]}},
+        "3": {"class_type": "SaveText", "inputs": {
+            "text": ["2", 0], "filename_prefix": f"{CAP_SUB}/{tag}", "format": "txt"}},
+    }
+    pid = post_retry("/prompt", {"prompt": api, "client_id": "char-prep"})["prompt_id"]
+    t0 = time.time()
+    while time.time() - t0 < 900:
+        time.sleep(3)
+        try:
+            h = json.loads(urllib.request.urlopen(f"{SERVER}/history/{pid}", timeout=20).read())
+        except urllib.error.HTTPError:
+            raise SystemExit("ComfyUI restarted during VL call; rerun to resume.")
+        except Exception:
+            continue
+        e = h.get(pid)
+        if e:
+            break
+    else:
+        raise SystemExit(f"TIMEOUT waiting for VL output {tag}")
+    if e["status"]["status_str"] != "success":
+        raise SystemExit(f"VL node failed for {tag}: {e['status'].get('messages', [])[:2]}")
+    caps = sorted((OUT_ROOT / CAP_SUB).glob(f"{tag}*.txt"), key=lambda q: q.stat().st_mtime)
+    if not caps:
+        raise SystemExit(f"no text output saved for {tag}")
+    return caps[-1].read_text(encoding="utf-8").strip()

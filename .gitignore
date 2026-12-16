@@ -1,0 +1,6 @@
+# per-run working data (reference copies, captions, blends, images)
+runs/
+
+# python artifacts
+__pycache__/
+*.pyc
