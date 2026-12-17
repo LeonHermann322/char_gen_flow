@@ -14,6 +14,7 @@ wording, and the cache is audited at the end.
 """
 import argparse
 import json
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -22,7 +23,8 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
 from lib import audit, comfy  # noqa: E402
-from lib.prompts import (CAPTION_INSTR, blend_instruction, char_key,  # noqa: E402
+from lib.prompts import (BLEND_INSTR_VERSION, CAPTION_INSTR, IMPL_CAP, IMPL_FULL,  # noqa: E402
+                         apply_overrides, blend_instruction, char_key, covering_tokens,
                          env_tokens, garment_tokens, norm)
 
 
@@ -31,6 +33,7 @@ def main():
     ap.add_argument("-i", "--input", required=True, help="run folder or reference image")
     ap.add_argument("-o", "--output", default="", help="run folder for caption + blends")
     ap.add_argument("--limit", type=int, default=0, help="blend only the first N scenes")
+    ap.add_argument("--only", default="", help="comma-separated scene ids to blend")
     ap.add_argument("--model", default="", help="VL model override (default FP16 Qwen3-VL-4B)")
     args = ap.parse_args()
 
@@ -56,12 +59,22 @@ def main():
 
     lib = {e["id"]: e for e in
            json.loads((REPO / "scenes" / "scene_library.json").read_text(encoding="utf-8"))}
+    lib = apply_overrides(lib, out_dir)
 
     desc_path = out_dir / f"char_{key}_description.txt"
     blend_path = out_dir / "scene_prompts.json"
     blend = {}
     if blend_path.exists():
         blend = {e["id"]: e for e in json.loads(blend_path.read_text(encoding="utf-8"))}
+        stale = [i for i, e in blend.items()
+                 if e.get("cloth") != lib[i]["states"].get("cloth")
+                 or e.get("scene_src") != lib[i]["scene"]
+                 or e.get("instr") != BLEND_INSTR_VERSION]
+        for i in stale:
+            blend.pop(i)
+        if stale:
+            print(f"re-blending {len(stale)} scene(s) whose cloth or scene text changed",
+                  flush=True)
         left = [i for i in lib if i not in blend]
         if not left:
             print(f"cached blend complete ({len(blend)} scenes)", flush=True)
@@ -76,8 +89,12 @@ def main():
     else:
         print(f"using cached caption {desc_path.name}", flush=True)
     desc = desc_path.read_text(encoding="utf-8").strip()
+    desc_impl = bool(IMPL_CAP.search(desc))
 
     ids = [i for i in sorted(lib) if i not in blend]
+    if args.only:
+        want_ids = {s.strip() for s in args.only.split(",") if s.strip()}
+        ids = [i for i in ids if str(i) in want_ids]
     if args.limit:
         ids = ids[:args.limit]
     for n, sid in enumerate(ids, 1):
@@ -108,12 +125,30 @@ def main():
                 miss = ["a named environment"] + miss
             if miss:
                 print(f"WARNING scene {sid} still missing {miss}", flush=True)
-        blend[sid] = {"id": sid, "scene": txt}
+        if (desc_impl and covering_tokens(lib[sid]["scene"])
+                and IMPL_CAP.search(txt) and IMPL_FULL.search(txt)):
+            print(f"scene {sid}: covering garment but full-forearm implant wording, "
+                  "retrying once", flush=True)
+            txt = comfy.vl_text(ref_path.name,
+                                blend_instruction(desc, lib[sid]["scene"],
+                                                  lib[sid].get("states") or {},
+                                                  lib[sid].get("tags"))
+                                + " REQUIRED: the scene's clothing covers the implant "
+                                  "arm; mention at most the visible hand or fingers at "
+                                  "a cuff, never forearm or upper-arm sections",
+                                220, f"{key}_blend_{sid:03d}r", args.model)
+            if IMPL_CAP.search(txt) and IMPL_FULL.search(txt):
+                print(f"WARNING scene {sid} still describes a covered implant at full "
+                      "length", flush=True)
+        blend[sid] = {"id": sid, "scene": txt,
+                      "cloth": lib[sid]["states"].get("cloth"),
+                      "scene_src": lib[sid]["scene"],
+                      "instr": BLEND_INSTR_VERSION}
         blend_path.write_text(json.dumps([blend[i] for i in sorted(blend)], indent=1),
                               encoding="utf-8")
         print(f"blended scene {sid} ({n}/{len(ids)})", flush=True)
 
-    partial = bool(args.limit) and len(blend) < len(lib)
+    partial = len(blend) < len(lib)
     fails, warns = audit.audit(blend, lib, desc,
                                ids=list(blend) if partial else None)
     scope = f"partial cache ({len(blend)}/{len(lib)})" if partial else "full cache"

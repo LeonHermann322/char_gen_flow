@@ -65,9 +65,22 @@ location, because an environment-less prompt inherits the reference photo's
 background. Garment/environment drops trigger one retry per scene.
 
 Writes into the run folder: `char_<key>_description.txt` and `scene_prompts.json`
-(resumable if interrupted). `--limit N` blends only the first N scenes for a
-quick check; `--model` overrides the vision model. The run folder is audited at
+(resumable if interrupted). `--limit N` blends only the first N scenes, `--only <ids>`
+specific ones; `--model` overrides the vision model. The run folder is audited at
 the end (`lib/audit.py` also works standalone: `python lib/audit.py -i <run>`).
+
+**Intimate and nude scenes.** An optional `scene_overrides.json` in the run folder
+(`{"102": {"cloth": "nude"}}`) re-marks scenes per run without touching the base
+library; steps 2 and 3 apply it, and cached blends for scenes whose cloth state
+changed are redone. The cloth value `nude` appends the censorship-safe clause
+"completely nude, body angled away from the camera or covered by sheets, steam or
+shadow, no explicit frontal view" — Qwen-Image-2.1 renders intimate/nude bodies but
+sanitizes explicit frontal views, so nude keepers are side/back/covered angles,
+while lingerie and underwear scenes may be front-facing. Intimate scenes keep their
+own wording: the vague "in intimate wear" fallback that contradicted "implied
+nudity" and let the reference outfit bleed in was removed, and the garment lexicon
+now matches whole words (lingerie included). The audit fails nude prompts that
+carry garment wording or lack nudity wording.
 
 ## Step 3 — sheet generation
 

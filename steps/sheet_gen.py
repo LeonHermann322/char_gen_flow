@@ -14,7 +14,8 @@ writes the images into a folder inside ComfyUI's output directory.
 --cfg N      guidance (default 2: activates the negative pass; cfg 1 leaves it inert)
 --steps N    sampling steps (default 25)
 
-State clauses (head/gaze/expression/hair) and the cloth-domain fallback are appended
+State clauses (head/gaze/expression/hair), an arm-position clause for scenes that
+name no arms (--arm-pose / --vary-pose) and the cloth-domain fallback are appended
 at assembly time so the reference portrait's defaults cannot bleed into generations.
 Queueing is restart-tolerant: server restarts are waited out, lost jobs are logged.
 """
@@ -27,8 +28,8 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
 from lib import comfy  # noqa: E402
-from lib.prompts import (CLOTH_CLAUSE, EMOTION_POOL, HAIR_SAFE, clause,  # noqa: E402
-                         garment_tokens)
+from lib.prompts import (ARM_POOL, ARMANY, CLOTH_CLAUSE, EMOTION_POOL, HAIR_SAFE,  # noqa: E402
+                         RAISED, apply_overrides, arm_clause, clause, garment_tokens)
 
 
 def scene_api(num, text, neg, variants, out_folder, ref, cfg, steps, seed_off=0):
@@ -80,6 +81,12 @@ def main():
     ap.add_argument("--vary-expression", action="store_true",
                     help="one job per variant with a different pool expression "
                          "(multiplies job count by --variants)")
+    ap.add_argument("--arm-pose", default="pool",
+                    help="arm-position clause source for scenes naming no arms: "
+                         "'pool', a JSON file path, or 'off'")
+    ap.add_argument("--vary-pose", action="store_true",
+                    help="one job per variant with a different arm clause "
+                         "(multiplies job count by --variants)")
     args = ap.parse_args()
 
     run = Path(args.input)
@@ -88,6 +95,7 @@ def main():
              json.loads((run / "scene_prompts.json").read_text(encoding="utf-8"))}
     lib = {e["id"]: e for e in
            json.loads((REPO / "scenes" / "scene_library.json").read_text(encoding="utf-8"))}
+    lib = apply_overrides(lib, run)
     if not blend:
         raise SystemExit("run folder has no scene_prompts.json: run step 2 first")
 
@@ -109,6 +117,14 @@ def main():
                      json.loads(Path(args.expressions).read_text(encoding="utf-8"))]
     override_set = {s.strip() for s in args.expr_override.split(",") if s.strip()}
 
+    if args.arm_pose in ("", "pool"):
+        arm_pool = ARM_POOL
+    elif args.arm_pose == "off":
+        arm_pool = []
+    else:
+        arm_pool = [str(x) for x in
+                    json.loads(Path(args.arm_pose).read_text(encoding="utf-8"))]
+
     pool = sorted(blend)
     if args.only:
         want = {s.strip() for s in args.only.split(",") if s.strip()}
@@ -125,6 +141,7 @@ def main():
           f"(curation goal: 1 keeper per scene)", flush=True)
 
     done = 0
+    arm_bleed = 0
     for start in range(0, len(pool), args.chunk):
         chunk = pool[start:start + args.chunk]
         ids = set()
@@ -138,18 +155,29 @@ def main():
                        if expr_pool and lib_expr in override_set else None)
             if expr_ov is not None:
                 print(f"scene {num}: library expression '{lib_expr}' -> pool entry", flush=True)
-            if expr_ov is None:
-                jobs = [(0, args.variants, None)]
-            elif args.vary_expression:
-                jobs = [(v, 1, expr_pool[(num + v) % len(expr_pool)])
-                        for v in range(args.variants)]
+            # posture clause is a fallback: skip when the blended text already
+            # states limbs, so enriched blends keep their own pose wording
+            arm = (arm_clause(num, st, arm_pool)
+                   if arm_pool and not ARMANY.search(lib[num]["scene"])
+                   and not ARMANY.search(blend[num]["scene"]) else None)
+            if arm and RAISED.search(blend[num]["scene"]):
+                arm_bleed += 1
+            vary_expr = args.vary_expression and expr_ov is not None
+            vary_arm = args.vary_pose and arm is not None
+            if not vary_expr and not vary_arm:
+                jobs = [(0, args.variants, expr_ov, arm)]
             else:
-                jobs = [(0, args.variants, expr_ov)]
-            for off, batch, expr in jobs:
+                jobs = [(v, 1,
+                         expr_pool[(num + v) % len(expr_pool)] if vary_expr else expr_ov,
+                         arm_pool[(num + v) % len(arm_pool)] if vary_arm else arm)
+                        for v in range(args.variants)]
+            for off, batch, expr, ar in jobs:
                 cl = clause(st, hair_ov, expr)
                 prompt = blend[num]["scene"]
                 if cl:
                     prompt += ", " + cl
+                if ar:
+                    prompt += ", " + ar
                 if not garment_tokens(prompt) and st.get("cloth") in CLOTH_CLAUSE:
                     prompt += ", " + CLOTH_CLAUSE[st["cloth"]]
                 r = comfy.post_retry("/prompt", {"prompt": scene_api(
@@ -160,6 +188,10 @@ def main():
         print(f"queued scenes {chunk}: {len(ids)} job(s)", flush=True)
         comfy.wait(ids, 7200)
         done += len(chunk)
+    if arm_bleed:
+        print(f"note: {arm_bleed} scene(s) name no arms but the blend text carries "
+              "raised/lifted wording - possible reference-photo bleed; the arm clause "
+              "competes with it, curation decides", flush=True)
     print(f"DONE: {done} scenes in {comfy.OUT_ROOT / out_rel} (~{total} images)", flush=True)
 
 
