@@ -10,11 +10,14 @@
 --overwrite  re-caption images that already have a sidecar
 --model      vision model override (default FP16 Qwen3-VL-4B-Instruct)
 
-Captioning rule (character-agnostic): captions mention only what varies image to
-image (shot type, angle, pose, expression, gaze, head orientation, clothing,
-background, lighting) and omit everything inherent to the person, which binds to
-the trigger word. A cleaner net removes gendered pronouns/nouns and identity or
-implant vocabulary the VL may still leak.
+Captioning rule (character-agnostic): the instruction explains the LoRA training goal
+instead of listing banned words (2026-12-19 user decision): the model is told the
+trigger word must carry every permanent trait and the caption every varying one, and
+why (describing a permanent trait would teach the model that it varies). For a body
+part carrying a permanent feature only its pose/contact may be captioned. clean()
+therefore only tidies spacing and punctuation - trait omission and neutral phrasing
+are carried entirely by the instruction, with no vocabulary nets by design; verify
+with a leak audit of regenerated sidecars.
 """
 import argparse
 import json
@@ -31,62 +34,38 @@ from lib import comfy  # noqa: E402
 IN_DIR_SUB = "cap_ds"                 # staging subfolder inside ComfyUI input
 
 INSTRUCTION = (
-    "Describe this photograph for a LoRA training caption. Mention ONLY attributes that "
-    "vary from image to image for this person: shot type (close-up / bust / waist-up / "
-    "full-body), camera angle, pose, facial expression, gaze direction and head "
-    "orientation, clothing and accessories, background or setting, and lighting. Omit "
-    "everything inherent to the person that "
-    "would look the same in every photograph of them - facial structure, hair, skin, "
-    "body build, age, gender, ethnicity, and any permanent feature or device on the "
-    "body - so that it binds to the trigger word instead of the caption; never refer "
-    "to it indirectly either (e.g. as 'the metallic limb' or 'the device'). "
-    "Refer to the person only as 'the person' or 'the subject'; never use pronouns "
-    "(she/her/he/his) or gendered nouns (woman/man). "
-    "Write 2-4 short prose sentences. No lists, no preamble, no markdown."
+    "This photograph is one training image for a LoRA that represents a single person. "
+    "The training goal: the trigger word alone must carry everything that identifies this "
+    "person, so that any new image can be produced from the trigger word plus your "
+    "caption. Split the photograph accordingly. Everything that would change from photo "
+    "to photo for this person belongs in your caption: framing and camera angle, body "
+    "pose and limb placement, facial expression, gaze and head orientation, clothing and "
+    "accessories, setting and background, lighting - describe each concretely. Everything "
+    "that is part of this person and would look the same in every photograph of them must "
+    "stay out: facial structure, hair, skin and body, age, gender, ethnicity, and any "
+    "permanent feature or device on the body (a device on a limb, a skin marking, a scar, "
+    "differing eye colour, a piercing). Describing those would teach the model that they "
+    "vary from image to image, which is exactly wrong - they belong to the trigger word. "
+    "When a body part carries such a permanent feature, its pose still varies and must be "
+    "captioned ('one hand braced on the railing', 'the other hand resting at their side'), "
+    "but say nothing about the feature itself - its material, mechanism, construction, "
+    "colour or appearance - because that is part of the person, not of this photograph. "
+    "Never comment on these omissions or on your own caption. Refer to the person only as "
+    "'the person' or 'the subject'; never use pronouns (she/her/he/his) or gendered nouns "
+    "(woman/man). Every sentence must state something visible; no mood, atmosphere or "
+    "composition commentary. Write 2-4 short prose sentences. No lists, no preamble, no "
+    "markdown."
 )
-
-# safety net: identity vocabulary that must not survive into sidecars
-IDENT_NOUNS = re.compile(
-    r"\b(woman|women|girl|girls|lady|ladies|female|man|men|boy|boys|male)\b", re.I)
-IDENT_PRONOUNS = re.compile(r"\b(she|her|hers|he|him|his)\b", re.I)
-IDENT_PHRASES = re.compile(
-    r"\b(freckle[sd]?|skin[- ]?tone|skin|face shape|jawline|cheekbone[s]?|eyes?|eyebrow[s]?|"
-    r"iris|pupil[s]?|hair|curly|wavy|kinked|coily|straight hair|blonde|blond|brunette|"
-    r"auburn|ginger|redhead|ponytail|bun|braid[s]?|dreadlock[s]?|bob cut|bangs|fringe|"
-    r"beard|moustache|stubble|makeup|lipstick|eyeliner|mascara|glasses|sunglasses|"
-    r"young|youthful|elderly|middle[- ]aged|teenager|toddler|aged|age|ethnicity|"
-    r"caucasian|asian|african|latina|latino|beautiful|pretty|handsome|attractive|"
-    r"gorgeous|cute|striking|prosthetic\w*|implant\w*|cybernetic\w*|mechanical\w*|"
-    r"robotic\w*|chrome|platinum|silver\s+(?:bob|hair|strand|lock|wave|tinge)|"
-    r"grey\s+(?:bob|hair|roots|strand)|gray\s+(?:bob|hair|roots|strand)|\bbob\b)\b", re.I)
-# implant phrases are removed whole, so no residual "arm" keeps describing the prosthesis
-IDENT_IMPLANT = re.compile(
-    r"\b(?:(?:their|the|her|his|person's|subject's)\s+)?"
-    r"(?:(?:(?:chrome|metallic|metal|mechanical|cybernetic|prosthetic|robotic)\s+){1,3}"
-    r"(?:limb|limbs|arm|hand|forearm|leg|foot|fingers?|shoulder)"
-    r"|(?:limb|limbs)\b)", re.I)
-
 
 def clean(text):
     text = text.strip()
-    # protect compounds where 'eye' is not an identity descriptor
-    text = re.sub(r"\beye[-\s]level\b", "EYELEVEL", text, flags=re.I)
-    # gendered pronouns -> singular they (gender must not leak into captions)
-    text = IDENT_PRONOUNS.sub(
-        lambda m: {"she": "they", "her": "their", "hers": "theirs",
-                   "he": "they", "him": "them", "his": "their"}[m.group(0).lower()],
-        text)
-    # identity nouns -> neutral noun so sentences stay grammatical
-    text = IDENT_NOUNS.sub("the person", text)
-    text = re.sub(r"\b(the person)\s+(the person)\b", r"\1", text)
-    # drop implant phrases whole, then identity-descriptive phrases; repair spacing/punctuation
-    text = IDENT_IMPLANT.sub("", text)
-    text = IDENT_PHRASES.sub("", text)
+    # spacing/punctuation tidy-up only; every wording rule (trait omission, neutral
+    # phrasing) lives in the instruction - no vocabulary nets by design (2026-12-19)
     text = re.sub(r"\s+", " ", text)
     text = re.sub(r"\s+([,.])", r"\1", text)
     text = re.sub(r"\(\s*\)", "", text)
     text = re.sub(r"\.\s*\.", ".", text)
-    text = re.sub(r"EYELEVEL", "eye level", text, flags=re.I)
+    text = re.sub(r"\s+([,.])", r"\1", text)
     return text.strip()
 
 

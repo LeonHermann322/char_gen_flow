@@ -8,13 +8,12 @@
 --model      vision model override (default: FP16 Qwen3-VL-4B-Instruct)
 
 The base scene library (scenes/scene_library.json) is never modified: the blend is
-cached in the run folder and resumes where an interrupted run stopped. Garment and
-environment preservation guards re-ask the VL once for every scene that drops
-wording, and the cache is audited at the end.
+cached in the run folder and resumes where an interrupted run stopped. The cache is
+audited at the end with structural checks only (word cap, unblended, template echo);
+content quality is judged by vision-based curation, not regex guards (2026-12-19).
 """
 import argparse
 import json
-import re
 import shutil
 import sys
 from pathlib import Path
@@ -23,9 +22,8 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
 from lib import audit, comfy  # noqa: E402
-from lib.prompts import (BLEND_INSTR_VERSION, CAPTION_INSTR, IMPL_CAP, IMPL_FULL,  # noqa: E402
-                         apply_overrides, blend_instruction, char_key, covering_tokens,
-                         env_tokens, garment_tokens, norm)
+from lib.prompts import (BLEND_INSTR_VERSION, CAPTION_INSTR, apply_overrides,  # noqa: E402
+                         blend_instruction, char_key)
 
 
 def main():
@@ -89,7 +87,6 @@ def main():
     else:
         print(f"using cached caption {desc_path.name}", flush=True)
     desc = desc_path.read_text(encoding="utf-8").strip()
-    desc_impl = bool(IMPL_CAP.search(desc))
 
     ids = [i for i in sorted(lib) if i not in blend]
     if args.only:
@@ -98,48 +95,11 @@ def main():
     if args.limit:
         ids = ids[:args.limit]
     for n, sid in enumerate(ids, 1):
-        want = garment_tokens(lib[sid]["scene"])
         txt = comfy.vl_text(ref_path.name,
                             blend_instruction(desc, lib[sid]["scene"],
                                               lib[sid].get("states") or {},
                                               lib[sid].get("tags")),
                             220, f"{key}_blend_{sid:03d}", args.model)
-        want_env = bool(env_tokens(lib[sid]["scene"]))
-        nt = norm(txt)
-        miss = [g for g in want if g not in nt]
-        miss += [e for e in env_tokens(lib[sid]["scene"]) if e not in nt]
-        if not want_env and not env_tokens(nt):
-            miss = ["a named environment"] + miss
-        if miss:
-            print(f"scene {sid} dropped {miss}, retrying once", flush=True)
-            txt = comfy.vl_text(ref_path.name,
-                                blend_instruction(desc, lib[sid]["scene"],
-                                                  lib[sid].get("states") or {},
-                                                  lib[sid].get("tags"))
-                                + " REQUIRED, missing last time: " + ", ".join(miss),
-                                220, f"{key}_blend_{sid:03d}r", args.model)
-            nt = norm(txt)
-            miss = [g for g in want if g not in nt]
-            miss += [e for e in env_tokens(lib[sid]["scene"]) if e not in nt]
-            if not want_env and not env_tokens(nt):
-                miss = ["a named environment"] + miss
-            if miss:
-                print(f"WARNING scene {sid} still missing {miss}", flush=True)
-        if (desc_impl and covering_tokens(lib[sid]["scene"])
-                and IMPL_CAP.search(txt) and IMPL_FULL.search(txt)):
-            print(f"scene {sid}: covering garment but full-forearm implant wording, "
-                  "retrying once", flush=True)
-            txt = comfy.vl_text(ref_path.name,
-                                blend_instruction(desc, lib[sid]["scene"],
-                                                  lib[sid].get("states") or {},
-                                                  lib[sid].get("tags"))
-                                + " REQUIRED: the scene's clothing covers the implant "
-                                  "arm; mention at most the visible hand or fingers at "
-                                  "a cuff, never forearm or upper-arm sections",
-                                220, f"{key}_blend_{sid:03d}r", args.model)
-            if IMPL_CAP.search(txt) and IMPL_FULL.search(txt):
-                print(f"WARNING scene {sid} still describes a covered implant at full "
-                      "length", flush=True)
         blend[sid] = {"id": sid, "scene": txt,
                       "cloth": lib[sid]["states"].get("cloth"),
                       "scene_src": lib[sid]["scene"],
@@ -149,7 +109,7 @@ def main():
         print(f"blended scene {sid} ({n}/{len(ids)})", flush=True)
 
     partial = len(blend) < len(lib)
-    fails, warns = audit.audit(blend, lib, desc,
+    fails, warns = audit.audit(blend, lib,
                                ids=list(blend) if partial else None)
     scope = f"partial cache ({len(blend)}/{len(lib)})" if partial else "full cache"
     print(f"audit ({scope}): {len(fails)} fails, {len(warns)} warnings")
