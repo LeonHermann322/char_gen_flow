@@ -74,7 +74,16 @@ def wait(ids, timeout):
                 files = [im["filename"] for o in e.get("outputs", {}).values()
                          for im in o.get("images", [])]
                 if st != "success":
-                    print("   FAIL", pid[:8], e.get("status", {}).get("messages", [])[:2], flush=True)
+                    msgs = e.get("status", {}).get("messages", [])
+                    err = next((m[1] for m in msgs
+                                if isinstance(m, list) and m and m[0] == "execution_error"),
+                               None)
+                    if err:
+                        print(f"   FAIL {pid[:8]} node {err.get('node_id')} "
+                              f"({err.get('node_type')}): {err.get('exception_message')}",
+                              flush=True)
+                    else:
+                        print("   FAIL", pid[:8], msgs[-2:], flush=True)
                 else:
                     print("   ok", pid[:8], len(files), "images", flush=True)
                 ids.discard(pid)

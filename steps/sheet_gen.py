@@ -17,6 +17,10 @@ writes the images into a folder inside ComfyUI's output directory.
 State clauses (head/gaze/expression/hair) and the cloth-domain fallback are appended
 at assembly time so the reference portrait's defaults cannot bleed into generations.
 Queueing is restart-tolerant: server restarts are waited out, lost jobs are logged.
+
+--ref-hi optionally downscales a high-res reference to 1024 (longest side) and uses
+it as the pass-1 conditioning image instead of the run's stored reference. The
+face-detail pass is a separate step: see steps/face_pass.py.
 """
 import argparse
 import json
@@ -26,7 +30,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
-from lib import comfy  # noqa: E402
+from lib import comfy, faces  # noqa: E402
 from lib.prompts import (CLOTH_CLAUSE, EMOTION_POOL, HAIR_SAFE, apply_overrides,  # noqa: E402
                          clause, garment_tokens)
 
@@ -80,6 +84,10 @@ def main():
     ap.add_argument("--vary-expression", action="store_true",
                     help="one job per variant with a different pool expression "
                          "(multiplies job count by --variants)")
+    ap.add_argument("--ref-hi", default="",
+                    help="high-res reference: downscaled to 1024 (longest side) and "
+                         "used as the pass-1 conditioning image instead of the run's "
+                         "stored reference")
     args = ap.parse_args()
 
     run = Path(args.input)
@@ -102,6 +110,13 @@ def main():
     ref = meta["reference"]
     if not (comfy.INPUT_DIR / ref).exists():
         raise SystemExit(f"reference {ref} missing from ComfyUI input: run step 2 first")
+
+    if args.ref_hi:
+        hi = Path(args.ref_hi)
+        if not hi.exists():
+            raise SystemExit(f"--ref-hi not found: {hi}")
+        ref = faces.body_ref(hi, meta["key"])
+        print(f"pass-1 reference: {hi.name} downscaled to {ref}", flush=True)
 
     if args.expressions in ("", "pool"):
         expr_pool = EMOTION_POOL

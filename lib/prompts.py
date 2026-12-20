@@ -94,7 +94,7 @@ CAPTION_INSTR = (
 
 # bump when blend_instruction changes; scene_blend treats entries stamped with an
 # older version as stale and re-blends them
-BLEND_INSTR_VERSION = 4
+BLEND_INSTR_VERSION = 5
 
 
 def blend_instruction(desc, scene, st, tags=None):
@@ -120,26 +120,31 @@ def blend_instruction(desc, scene, st, tags=None):
         "it, only the portion that stays visible - while the rest of the body stays as the "
         "text establishes it, so the person reads unmistakably as themselves. "
         "Pose: the scene decides the pose, never the portrait - the portrait's own pose "
-        "must not leak into the image. State the full body configuration in concrete "
-        "physical terms: what supports the person's weight, the torso orientation, and "
-        "where each visible arm and hand is and what it touches or holds, so someone who "
-        "cannot see the image could reconstruct every limb position; for dynamic actions "
-        "also state what they are planted on and which limb leads, so the anatomy stays "
-        "coherent. Choose a configuration that fits the activity rather than a neutral "
-        "default standing pose. "
+        "must not leak into the image. When the framing shows the body, state the full "
+        "body configuration in concrete physical terms: what supports the person's weight, "
+        "the torso orientation, and where each visible arm and hand is and what it touches "
+        "or holds, so someone who cannot see the image could reconstruct every limb "
+        "position; for dynamic actions also state what they are planted on and which limb "
+        "leads, so the anatomy stays coherent. Choose a configuration that fits the "
+        "activity rather than a neutral default standing pose. When the framing is a "
+        "close-up or bust shot, describe only the facial fragment and any garment visible "
+        "in frame - never re-stage a close-up as a full-body scene. "
         "Clothing, accessories and setting come only from the BASE SCENE: repeat every "
         "garment it names in the same wording, enrich each with one concrete detail "
         "consistent with the scene and its weather or activity (fabric texture, fit, how "
-        "it is worn), add no garment the scene does not name, and let the portrait's own "
-        "outfit and background appear nowhere in the image. Keep every place the scene "
-        "names verbatim; when it names none, invent one concrete, specific location "
-        "consistent with the tags and mood. "
+        "it is worn). Where the clothing state is intimate or nude, keep the scene's own "
+        "wording and describe only what is present. Otherwise the image model fills every "
+        "body region the prompt leaves unstated from the reference portrait, so state "
+        "clothing for every region the frame shows: the scene's garment where it names "
+        "one, and where it names none for a visible region, one garment consistent with "
+        "the scene's setting and the stated clothing state - never the portrait's outfit, "
+        "which must appear nowhere in the image. Keep every place the scene names "
+        "verbatim; when it names none, invent one concrete, specific location consistent "
+        "with the tags and mood, never the portrait's background. "
         "How the image model reads prompts: it renders only what is written as present, so "
         "every clause must state something visible in frame - moods, commentary about the "
         "prompt, and statements about what is absent or omitted render as if named, and "
-        "spend no words on them. When the clothing state is intimate or nude, keep the "
-        "scene's own wording and describe only what is present. In extreme close-ups "
-        "describe only the facial fragment in frame. "
+        "spend no words on them. "
         "Never mention the state tags or write things like 'gaze hidden'. Invent no people "
         "and no props beyond what the setting needs. Output only the paragraph, no "
         "preamble.")
