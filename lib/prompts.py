@@ -81,23 +81,28 @@ def char_key(ref) -> str:
 
 
 CAPTION_INSTR = (
-    "Describe this photograph objectively, to keep one character consistent across "
-    "generated images. Cover, in flowing prose: face structure and skin (shape, eyes, "
-    "eyebrows, nose, mouth, moles or marks, skin tone and texture), hair (colour, length, "
-    "style), build, and any prosthetic or implant (which side of the body it is on, its "
-    "materials, joints and cables). For any implant or prosthetic, state the side as the "
-    "person's own left or right, mirror-corrected: if it appears on the viewer's left "
-    "while she faces the camera, that is her right. Do NOT describe clothing, "
-    "accessories, jewellery or worn items: outfits change from scene to scene and must "
-    "never be implied. 120-180 words. No preamble, no markdown, no lists.")
-
-
-# bump when blend_instruction changes; scene_blend treats entries stamped with an
-# older version as stale and re-blends them
-BLEND_INSTR_VERSION = 5
+    "Describe the person's enduring visual identity in this reference for faithful "
+    "recreation. Be comprehensive and precise: include every visible, stable, "
+    "distinguishing feature, including subtle or unusual details. Cover apparent age "
+    "range and gender presentation only when visually supportable; head and face shape "
+    "and proportions; forehead, brows, eye shape, colour and spacing, eyelids, nose, "
+    "cheeks, jaw, chin, lips, mouth, teeth and ears; skin tone and texture, freckles, "
+    "moles, scars, birthmarks, tattoos and visible asymmetries; hairline, hair colour, "
+    "texture, length and style; visible facial or body hair; build and body proportions; "
+    "and distinctive anatomy, permanent markings or prosthetic/implanted features. For "
+    "such features, describe their exact visible location, shape, colour, material and "
+    "components; give left/right from the person's perspective, mirror-corrected. Do not "
+    "omit, idealize or normalize unusual traits. Describe only details supported by the "
+    "image; mark obscured or uncertain traits as not visible rather than guessing. Focus "
+    "on enduring identity, not transient expression, pose, camera angle, lighting or "
+    "background. Do not describe clothing, shoes, accessories, jewellery or removable "
+    "worn items. Write 200-300 words, or more if needed for completeness, in concise "
+    "flowing prose. No preamble, no markdown, no lists.")
 
 
 def blend_instruction(desc, scene, st, tags=None):
+    if isinstance(tags, str):
+        tags = [tag.strip() for tag in tags.split(",") if tag.strip()]
     tag_txt = (" SCENE TAGS: " + ", ".join(tags)) if tags else ""
     return (
         "You are writing the prompt for an image model that will also receive a reference "

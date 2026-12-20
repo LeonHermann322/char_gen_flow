@@ -52,7 +52,7 @@ def scene_api(num, text, neg, variants, out_folder, ref, cfg, steps, seed_off=0)
         str(b + 1): {"class_type": "EmptyLatentImage",
                      "inputs": {"width": 1024, "height": 1024, "batch_size": variants}},
         str(b + 2): {"class_type": "KSampler", "inputs": {
-            "model": ["2", 0], "positive": [str(b), 0], "negative": [str(b), 0],
+            "model": ["2", 0], "positive": [str(b), 0], "negative": [str(b), 1],
             "latent_image": [str(b + 1), 0], "seed": s1, "steps": steps, "cfg": cfg,
             "sampler_name": "euler", "scheduler": "simple", "denoise": 1.0}},
         str(b + 3): {"class_type": "VAEDecode", "inputs": {
