@@ -1,5 +1,6 @@
 import json
 import re
+import tempfile
 import unittest
 import urllib.error
 from pathlib import Path
@@ -7,6 +8,7 @@ from unittest.mock import patch
 
 from lib import comfy
 from lib.prompts import CAPTION_INSTR, blend_instruction
+from steps import scene_blend
 from steps.sheet_gen import scene_api
 
 
@@ -19,6 +21,38 @@ class _Response:
 
 
 class PipelineContractsTests(unittest.TestCase):
+    def test_scene_blend_reuses_cached_prompt_unless_forced(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Path(tmp) / "run"
+            run.mkdir()
+            ref = run / "ref.png"
+            ref.write_bytes(b"reference")
+            (run / "run.json").write_text(
+                json.dumps({"key": "test", "reference": ref.name}), encoding="utf-8")
+            (run / "char_test_description.txt").write_text("identity", encoding="utf-8")
+            prompt_path = run / "scene_prompts.json"
+            original = [{"id": 1, "scene": "cached scene"}]
+            prompt_path.write_text(json.dumps(original), encoding="utf-8")
+            comfy_input = Path(tmp) / "comfy_input"
+
+            with patch.object(scene_blend.comfy, "INPUT_DIR", comfy_input), \
+                    patch.object(scene_blend.comfy, "vl_text") as vl_text, \
+                    patch("sys.argv", ["scene_blend.py", "-i", str(run), "--limit", "1"]):
+                scene_blend.main()
+            vl_text.assert_not_called()
+            self.assertEqual(json.loads(prompt_path.read_text(encoding="utf-8")), original)
+
+            with patch.object(scene_blend.comfy, "INPUT_DIR", comfy_input), \
+                    patch.object(scene_blend.comfy, "vl_text", return_value="refreshed scene") as vl_text, \
+                    patch("sys.argv", ["scene_blend.py", "-i", str(run), "--limit", "1",
+                                       "--force"]):
+                scene_blend.main()
+            vl_text.assert_called_once()
+            self.assertEqual(
+                json.loads(prompt_path.read_text(encoding="utf-8"))[0]["scene"],
+                "refreshed scene",
+            )
+
     def test_reference_description_instruction_is_gender_neutral(self):
         gendered_terms = re.compile(
             r"\b(she|her|hers|he|him|his|woman|women|man|men|girl|girls|boy|boys)\b",

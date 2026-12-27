@@ -1,11 +1,4 @@
-"""Shared ComfyUI client helpers for char_gen_flow steps (standard library only).
-
-Paths come from the environment with machine defaults:
-  COMFY_SERVER  ComfyUI server URL          (default http://127.0.0.1:8188)
-  COMFY_SHARED  ComfyUI-Shared folder       (input/output live inside it)
-  COMFY_VL_MODEL vision model for AILab_QwenVL (default Qwen3-VL-4B-Instruct, FP16;
-                the -FP8 variant needs an untrusted hub kernel and fails to load)
-"""
+"""Shared ComfyUI request, polling, and vision helpers."""
 import json
 import os
 import time
@@ -20,8 +13,7 @@ INPUT_DIR = SHARED / "input"
 OUT_ROOT = SHARED / "output"
 VL_MODEL = os.environ.get("COMFY_VL_MODEL", "Qwen3-VL-4B-Instruct")
 CAP_SUB = "char_prep"                   # SaveText subfolder for VL outputs
-# Character-neutral negatives target synthetic styling and image artifacts, not
-# age, anatomy, or facial traits. Override: COMFY_NEGATIVE.
+# These negatives target rendering artifacts, not identity traits; override with COMFY_NEGATIVE.
 NEGATIVE = os.environ.get(
     "COMFY_NEGATIVE",
     "illustration, painting, anime, cartoon, CGI, 3D render, synthetic-looking skin, "
@@ -104,9 +96,7 @@ def wait(ids, timeout):
 
 
 def vl_text(image, instruction, max_tokens, tag, model=None):
-    """One AILab_QwenVL call through ComfyUI; returns the generated text.
-
-    `image` is a filename inside the ComfyUI input folder."""
+    """Run one AILab_QwenVL request using an image in ComfyUI's input folder."""
     api = {
         "1": {"class_type": "LoadImage", "inputs": {"image": image, "upload": "image"}},
         "2": {"class_type": "AILab_QwenVL", "inputs": {

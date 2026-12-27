@@ -29,7 +29,8 @@ enforce that requirement.
    word.
 2. **Blend scenes** — `steps/scene_blend.py` describes enduring traits in the
    reference and blends them into the base scene prompts, saving results in the
-   run folder without changing the scene library.
+   run folder without changing the scene library; cached descriptions and prompts
+   are reused, and `--force` explicitly regenerates selected scene prompts.
 3. **Generate and curate sheets** — `steps/sheet_gen.py` creates image variants
    for each blended scene; choose one keeper per scene and place them in a
    `Selected` subfolder inside the sheet output folder.
@@ -75,3 +76,20 @@ Requirements (verified on Windows with an RTX 5080 16 GB):
 Face refinement requires the Impact Pack / FaceDetailer nodes and model
 (`face_yolov8m.pt`), plus `Pillow`, `opencv-python`, and `insightface` in the
 host Python environment.
+
+### Run checks locally
+
+Create a virtual environment:
+
+```sh
+python -m venv .venv
+```
+
+Activate it (`.venv\Scripts\Activate.ps1` in PowerShell or
+`source .venv/bin/activate` on macOS/Linux), then run:
+
+```sh
+python -m pip install ruff
+ruff check --isolated --select E4,E7,E9,F .
+python -m unittest discover -s tests
+```

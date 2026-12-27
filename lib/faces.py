@@ -1,13 +1,4 @@
-"""Face/body reference prep for char_gen_flow (character-agnostic).
-
-Two derived references from a (high-res) portrait, both written into ComfyUI's
-input dir under char_prep/:
-  body_ref(ref, key)  -> <key>_body1024.png   longest side 1024 (pass-1 conditioning)
-  face_ref(ref, key)  -> <key>_face1024.png   square face crop, GFPGAN-restored,
-                          Lanczos to 1024x1024 (face-detail pass conditioning)
-face_ref skips the GFPGAN job when <key>_face1024.png already exists and is not
-older than the source image. Face detection uses insightface (buffalo_l).
-"""
+"""Prepare full-body and face references for ComfyUI conditioning."""
 import sys
 from pathlib import Path
 
@@ -79,8 +70,3 @@ def face_ref(ref_path, key):
         raise SystemExit(f"GFPGAN restore produced no output for {key}")
     Image.open(outs[-1]).convert("RGB").resize((TARGET, TARGET), Image.LANCZOS).save(out)
     return f"{PREP_SUB}/{key}_face1024.png"
-
-
-def prepare_refs(ref_path, key):
-    """Both derived references: (body1024, face1024) input names."""
-    return body_ref(ref_path, key), face_ref(ref_path, key)

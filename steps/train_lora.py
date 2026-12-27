@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Step 5 of char_gen_flow: train the character LoRA with ai-toolkit.
+"""Step 6 of char_gen_flow: train the character LoRA with ai-toolkit.
 
--i/--input   captioned folder from step 4 (images + .txt sidecars)
+-i/--input   captioned folder from step 5 (images + .txt sidecars)
 -o/--output  output folder: the generated config.yaml plus, after training,
              a copy of the final LoRA weights
 --trigger    trigger word (used in the sample prompts and the default name);
@@ -126,7 +126,7 @@ def main():
                  if p.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp"))
     n_caps = sum(1 for p in src.iterdir() if p.suffix.lower() == ".txt")
     if not n_imgs or n_caps < n_imgs:
-        raise SystemExit(f"{src}: {n_imgs} images but only {n_caps} captions: run step 4 first")
+        raise SystemExit(f"{src}: {n_imgs} images but only {n_caps} captions: run step 5 first")
 
     name = args.name or f"{trigger.replace(' ', '_')}_qwen_image_21_v1"
     model = comfy.SHARED / "models" / "diffusion_models" / "qwen_image_2.1_int8_convrot.safetensors"

@@ -20,7 +20,7 @@ Queueing is restart-tolerant: server restarts are waited out, lost jobs are logg
 
 --ref-hi optionally downscales a high-res reference to 1024 (longest side) and uses
 it as the pass-1 conditioning image instead of the run's stored reference. The
-face-detail pass is a separate step: see steps/face_pass.py.
+required face-refinement step follows generation: see steps/face_pass.py.
 """
 import argparse
 import json

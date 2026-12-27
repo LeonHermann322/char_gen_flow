@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Step 3b of char_gen_flow: face-detail pass over generated sheet images.
+"""Step 4 of char_gen_flow: required face-detail pass over selected sheet images.
 
 Re-denoises only the face of selected CharSheet images (Impact Pack FaceDetailer),
 conditioned on BOTH the high-detail face reference extracted from --ref-hi

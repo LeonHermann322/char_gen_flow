@@ -11,7 +11,7 @@ Usage:
     -i / --input    reference portrait (png/jpg/jpeg/webp)
     -o / --output   runs root folder (default: <repo>/runs)
     --trigger       trigger word for the training captions (optional; stored
-                    in run.json and used by step 4 unless overridden)
+                    in run.json and used by step 5 unless overridden)
 """
 import argparse
 import datetime as dt
