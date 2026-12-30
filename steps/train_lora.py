@@ -20,6 +20,7 @@ periodic saves and samples. Training runs through the ai-toolkit checkout's own
 venv; console output streams live.
 """
 import argparse
+import json
 import os
 import shutil
 import subprocess
@@ -129,7 +130,7 @@ def main():
         raise SystemExit(f"{src}: {n_imgs} images but only {n_caps} captions: run step 4 first")
 
     name = args.name or f"{trigger.replace(' ', '_')}_qwen_image_21_v1"
-    model = comfy.SHARED / "models" / "diffusion_models" / "qwen_image_2.1_int8_convrot.safetensors"
+    model = comfy.SHARED / "models" / "diffusion_models" / comfy.UNET_NAME
     if not model.exists():
         raise SystemExit(f"base model not found: {model}")
 
@@ -162,7 +163,6 @@ def main():
 
 
 def json_trigger(run_dir: Path) -> str:
-    import json
     return json.loads((run_dir / "run.json").read_text(encoding="utf-8")).get("trigger", "")
 
 

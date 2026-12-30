@@ -9,6 +9,8 @@ import re
 import unicodedata
 from pathlib import Path
 
+REPO = Path(__file__).resolve().parent.parent
+
 
 def norm(t):
     """Accent-folded lowercase text for vocabulary checks (café == cafe)."""
@@ -72,6 +74,32 @@ def apply_overrides(lib, run_dir):
         if "scene" in o:
             e["scene"] = o["scene"]
     return lib
+
+
+def parse_ids(text):
+    """Comma-separated scene ids -> set of stripped strings (empty for "")."""
+    return {s.strip() for s in text.split(",") if s.strip()}
+
+
+def load_library():
+    """The base scene library as {id: entry}. Never modified in place."""
+    return {e["id"]: e for e in
+            json.loads((REPO / "scenes" / "scene_library.json").read_text(encoding="utf-8"))}
+
+
+def load_run(run_dir):
+    """(meta, blend, lib) for a step-2 run folder, overrides already applied."""
+    run = Path(run_dir)
+    meta = json.loads((run / "run.json").read_text(encoding="utf-8"))
+    blend = {e["id"]: e for e in
+             json.loads((run / "scene_prompts.json").read_text(encoding="utf-8"))}
+    return meta, blend, apply_overrides(load_library(), run)
+
+
+def hair_clause(entry, st):
+    """The blend's cached hair clause, or the generic HAIR_SAFE fallback."""
+    ov = entry.get("hair_clause")
+    return HAIR_SAFE.get(st.get("hair"), "") if ov is None else ov
 
 
 def char_key(ref) -> str:

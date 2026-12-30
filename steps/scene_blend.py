@@ -22,8 +22,15 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
 from lib import audit, comfy  # noqa: E402
-from lib.prompts import (BLEND_INSTR_VERSION, CAPTION_INSTR, apply_overrides,  # noqa: E402
-                         blend_instruction, char_key)
+from lib.prompts import (  # noqa: E402
+    BLEND_INSTR_VERSION,
+    CAPTION_INSTR,
+    apply_overrides,
+    blend_instruction,
+    char_key,
+    load_library,
+    parse_ids,
+)
 
 
 def main():
@@ -55,9 +62,7 @@ def main():
     comfy.INPUT_DIR.mkdir(parents=True, exist_ok=True)
     shutil.copy2(ref_path, comfy.INPUT_DIR / ref_path.name)
 
-    lib = {e["id"]: e for e in
-           json.loads((REPO / "scenes" / "scene_library.json").read_text(encoding="utf-8"))}
-    lib = apply_overrides(lib, out_dir)
+    lib = apply_overrides(load_library(), out_dir)
 
     desc_path = out_dir / f"char_{key}_description.txt"
     blend_path = out_dir / "scene_prompts.json"
@@ -90,7 +95,7 @@ def main():
 
     ids = [i for i in sorted(lib) if i not in blend]
     if args.only:
-        want_ids = {s.strip() for s in args.only.split(",") if s.strip()}
+        want_ids = parse_ids(args.only)
         ids = [i for i in ids if str(i) in want_ids]
     if args.limit:
         ids = ids[:args.limit]

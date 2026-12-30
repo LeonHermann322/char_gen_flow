@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install ruff
+        run: pip install ruff
+
+      - name: Ruff lint
+        run: ruff check lib steps
+
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Byte-compile all modules
+        run: python -m compileall -q lib steps
+
+      - name: Import smoke test (every CLI parses its args)
+        run: |
+          for s in steps/*.py lib/audit.py; do
+            python "$s" --help > /dev/null || { echo "FAIL $s"; exit 1; }
+            echo "OK $s"
+          done

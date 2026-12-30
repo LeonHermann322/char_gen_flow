@@ -31,8 +31,15 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
 from lib import comfy, faces  # noqa: E402
-from lib.prompts import (CLOTH_CLAUSE, EMOTION_POOL, HAIR_SAFE, apply_overrides,  # noqa: E402
-                         clause, garment_tokens)
+from lib.prompts import (  # noqa: E402
+    CLOTH_CLAUSE,
+    EMOTION_POOL,
+    clause,
+    garment_tokens,
+    hair_clause,
+    load_run,
+    parse_ids,
+)
 
 
 def scene_api(num, text, neg, variants, out_folder, ref, cfg, steps, seed_off=0):
@@ -40,11 +47,11 @@ def scene_api(num, text, neg, variants, out_folder, ref, cfg, steps, seed_off=0)
     s1, s2 = 61000 + (num - 1) * 100 + seed_off, 62000 + (num - 1) * 100 + seed_off
     return {
         "1": {"class_type": "CLIPLoader", "inputs": {
-            "clip_name": "qwen3vl_8b_w4a8.safetensors", "type": "qwen_image", "device": "default"}},
+            "clip_name": comfy.CLIP_NAME, "type": "qwen_image", "device": "default"}},
         "2": {"class_type": "UNETLoader", "inputs": {
-            "unet_name": "qwen_image_2.1_int8_convrot.safetensors", "weight_dtype": "default"}},
+            "unet_name": comfy.UNET_NAME, "weight_dtype": "default"}},
         "3": {"class_type": "VAELoader", "inputs": {
-            "vae_name": "qwen_image_2.1_vae_bf16.safetensors"}},
+            "vae_name": comfy.VAE_NAME}},
         "4": {"class_type": "LoadImage", "inputs": {"image": ref, "upload": "image"}},
         str(b): {"class_type": "TextEncodeQwenImage21", "inputs": {
             "clip": ["1", 0], "images.image_1": ["4", 0], "vae": ["3", 0],
@@ -91,21 +98,11 @@ def main():
     args = ap.parse_args()
 
     run = Path(args.input)
-    meta = json.loads((run / "run.json").read_text(encoding="utf-8"))
-    blend = {e["id"]: e for e in
-             json.loads((run / "scene_prompts.json").read_text(encoding="utf-8"))}
-    lib = {e["id"]: e for e in
-           json.loads((REPO / "scenes" / "scene_library.json").read_text(encoding="utf-8"))}
-    lib = apply_overrides(lib, run)
+    meta, blend, lib = load_run(run)
     if not blend:
         raise SystemExit("run folder has no scene_prompts.json: run step 2 first")
 
-    out = Path(args.output)
-    try:
-        out_rel = out.relative_to(comfy.OUT_ROOT) if out.is_absolute() else out
-    except ValueError:
-        raise SystemExit(f"-o must point inside ComfyUI's output dir: {comfy.OUT_ROOT}")
-    out_rel = out_rel.as_posix().strip("/")
+    out_rel = comfy.rel_out(args.output, "-o")
 
     ref = meta["reference"]
     if not (comfy.INPUT_DIR / ref).exists():
@@ -127,7 +124,7 @@ def main():
 
     pool = sorted(blend)
     if args.only:
-        want = {s.strip() for s in args.only.split(",") if s.strip()}
+        want = parse_ids(args.only)
         pool = [s for s in pool if str(s) in want]
     if not pool:
         raise SystemExit("no scenes selected")
@@ -146,9 +143,7 @@ def main():
         ids = set()
         for num in chunk:
             st = lib[num]["states"]
-            hair_ov = blend[num].get("hair_clause")
-            if hair_ov is None:
-                hair_ov = HAIR_SAFE.get(st.get("hair"), "")
+            hair_ov = hair_clause(blend[num], st)
             lib_expr = st.get("expr")
             expr_ov = (expr_pool[num % len(expr_pool)]
                        if expr_pool and lib_expr in override_set else None)

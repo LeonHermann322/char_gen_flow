@@ -29,7 +29,6 @@ TextEncodeQwenImage21 with the face reference on the images.image_1 autogrow slo
 Queueing is restart-tolerant via lib/comfy.
 """
 import argparse
-import json
 import shutil
 import sys
 from pathlib import Path
@@ -38,7 +37,7 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
 from lib import comfy, faces  # noqa: E402
-from lib.prompts import HAIR_SAFE, apply_overrides, clause  # noqa: E402
+from lib.prompts import clause, hair_clause, load_run, parse_ids  # noqa: E402
 
 
 def face_api(in_name, face_ref, prompt, out_prefix, seed, args):
@@ -46,10 +45,10 @@ def face_api(in_name, face_ref, prompt, out_prefix, seed, args):
     return {
         "1": {"class_type": "LoadImage", "inputs": {"image": in_name, "upload": "image"}},
         "2": {"class_type": "UNETLoader", "inputs": {
-            "unet_name": "qwen_image_2.1_int8_convrot.safetensors", "weight_dtype": "default"}},
+            "unet_name": comfy.UNET_NAME, "weight_dtype": "default"}},
         "3": {"class_type": "CLIPLoader", "inputs": {
-            "clip_name": "qwen3vl_8b_w4a8.safetensors", "type": "qwen_image", "device": "default"}},
-        "4": {"class_type": "VAELoader", "inputs": {"vae_name": "qwen_image_2.1_vae_bf16.safetensors"}},
+            "clip_name": comfy.CLIP_NAME, "type": "qwen_image", "device": "default"}},
+        "4": {"class_type": "VAELoader", "inputs": {"vae_name": comfy.VAE_NAME}},
         "5": {"class_type": "LoadImage", "inputs": {"image": face_ref, "upload": "image"}},
         "6": {"class_type": "TextEncodeQwenImage21", "inputs": {
             "clip": ["3", 0], "images.image_1": ["5", 0], "vae": ["4", 0],
@@ -96,19 +95,9 @@ def main():
     args = ap.parse_args()
 
     run = Path(args.input)
-    meta = json.loads((run / "run.json").read_text(encoding="utf-8"))
-    blend = {e["id"]: e for e in
-             json.loads((run / "scene_prompts.json").read_text(encoding="utf-8"))}
-    lib = {e["id"]: e for e in
-           json.loads((REPO / "scenes" / "scene_library.json").read_text(encoding="utf-8"))}
-    lib = apply_overrides(lib, run)
+    meta, blend, lib = load_run(run)
 
-    sheet = Path(args.sheet_dir)
-    try:
-        sheet_rel = sheet.relative_to(comfy.OUT_ROOT) if sheet.is_absolute() else sheet
-    except ValueError:
-        raise SystemExit(f"--sheet-dir must point inside ComfyUI's output dir: {comfy.OUT_ROOT}")
-    sheet_rel = sheet_rel.as_posix().strip("/")
+    sheet_rel = comfy.rel_out(args.sheet_dir, "--sheet-dir")
 
     src_rel = sheet_rel
     if args.src.strip("/"):
@@ -130,7 +119,7 @@ def main():
 
     ids_all = sorted(blend)
     if args.only:
-        want = {s.strip() for s in args.only.split(",") if s.strip()}
+        want = parse_ids(args.only)
         ids_all = [s for s in ids_all if str(s) in want]
     if not ids_all:
         raise SystemExit("no scenes selected")
@@ -142,9 +131,7 @@ def main():
         fids = set()
         for num in chunk:
             st = lib[num]["states"]
-            hair_ov = blend[num].get("hair_clause")
-            if hair_ov is None:
-                hair_ov = HAIR_SAFE.get(st.get("hair"), "")
+            hair_ov = hair_clause(blend[num], st)
             prompt = blend[num]["scene"]
             cl = clause(st, hair_ov)
             if cl:

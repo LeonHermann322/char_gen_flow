@@ -1,0 +1,9 @@
+# Repo-local ruff config (the scripts use a deliberate sys.path bootstrap, so
+# imports after it are intentional; blind catches in lib/comfy are the
+# restart-tolerance pattern).
+line-length = 100
+target-version = "py313"
+
+[lint]
+select = ["E", "F", "W", "I", "UP", "B"]
+ignore = ["E402"]

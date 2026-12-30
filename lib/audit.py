@@ -51,9 +51,7 @@ def main():
     ap.add_argument("-i", "--input", required=True, help="run folder with scene_prompts.json")
     args = ap.parse_args()
     run = Path(args.input)
-    lib = {e["id"]: e for e in
-           json.loads((REPO / "scenes" / "scene_library.json").read_text(encoding="utf-8"))}
-    lib = m.apply_overrides(lib, run)
+    lib = m.apply_overrides(m.load_library(), run)
     blend = {e["id"]: e for e in
              json.loads((run / "scene_prompts.json").read_text(encoding="utf-8"))}
     fails, warns = audit(blend, lib)

@@ -20,6 +20,10 @@ INPUT_DIR = SHARED / "input"
 OUT_ROOT = SHARED / "output"
 VL_MODEL = os.environ.get("COMFY_VL_MODEL", "Qwen3-VL-4B-Instruct")
 CAP_SUB = "char_prep"                   # SaveText subfolder for VL outputs
+# model files shared by every graph builder
+UNET_NAME = "qwen_image_2.1_int8_convrot.safetensors"
+VAE_NAME = "qwen_image_2.1_vae_bf16.safetensors"
+CLIP_NAME = "qwen3vl_8b_w4a8.safetensors"
 # Negative prompt carried over from the stock "Qwen Image 2.1 - Single Image"
 # workflow (verified 2026-12-16); only active when cfg > 1. Override: COMFY_NEGATIVE.
 NEGATIVE = os.environ.get(
@@ -27,6 +31,16 @@ NEGATIVE = os.environ.get(
     "bad hands, bad anatomy, ugly, deformed, (face asymmetry, eyes asymmetry, "
     "deformed eyes, deformed mouth), blurry, lowres, jpeg artifacts, "
     "(plastic skin:1.4), (smooth skin:1.3), (airbrushed:1.3), young, baby face, childlike")
+
+
+def rel_out(path, label="-o"):
+    """Resolve a folder against ComfyUI's output dir; exits when outside it."""
+    p = Path(path)
+    try:
+        rel = p.relative_to(OUT_ROOT) if p.is_absolute() else p
+    except ValueError:
+        raise SystemExit(f"{label} must point inside ComfyUI's output dir: {OUT_ROOT}") from None
+    return rel.as_posix().strip("/")
 
 
 def post(path, payload):
@@ -113,7 +127,7 @@ def vl_text(image, instruction, max_tokens, tag, model=None):
         try:
             h = json.loads(urllib.request.urlopen(f"{SERVER}/history/{pid}", timeout=20).read())
         except urllib.error.HTTPError:
-            raise SystemExit("ComfyUI restarted during VL call; rerun to resume.")
+            raise SystemExit("ComfyUI restarted during VL call; rerun to resume.") from None
         except Exception:
             continue
         e = h.get(pid)
