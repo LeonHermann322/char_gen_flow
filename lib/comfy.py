@@ -1,11 +1,4 @@
-"""Shared ComfyUI client helpers for char_gen_flow steps (standard library only).
-
-Paths come from the environment with machine defaults:
-  COMFY_SERVER  ComfyUI server URL          (default http://127.0.0.1:8188)
-  COMFY_SHARED  ComfyUI-Shared folder       (input/output live inside it)
-  COMFY_VL_MODEL vision model for AILab_QwenVL (default Qwen3-VL-4B-Instruct, FP16;
-                the -FP8 variant needs an untrusted hub kernel and fails to load)
-"""
+"""Shared ComfyUI request, polling, and vision helpers."""
 import json
 import os
 import time
@@ -24,13 +17,13 @@ CAP_SUB = "char_prep"                   # SaveText subfolder for VL outputs
 UNET_NAME = "qwen_image_2.1_int8_convrot.safetensors"
 VAE_NAME = "qwen_image_2.1_vae_bf16.safetensors"
 CLIP_NAME = "qwen3vl_8b_w4a8.safetensors"
-# Negative prompt carried over from the stock "Qwen Image 2.1 - Single Image"
-# workflow (verified 2026-12-16); only active when cfg > 1. Override: COMFY_NEGATIVE.
+# These negatives target rendering artifacts, not identity traits; override with COMFY_NEGATIVE.
 NEGATIVE = os.environ.get(
     "COMFY_NEGATIVE",
-    "bad hands, bad anatomy, ugly, deformed, (face asymmetry, eyes asymmetry, "
-    "deformed eyes, deformed mouth), blurry, lowres, jpeg artifacts, "
-    "(plastic skin:1.4), (smooth skin:1.3), (airbrushed:1.3), young, baby face, childlike")
+    "illustration, painting, anime, cartoon, CGI, 3D render, synthetic-looking skin, "
+    "plastic-looking skin, airbrushed skin, heavy beauty retouching, stiff posed posture, "
+    "formal posed portrait, artificial-looking lighting, blurry, low resolution, "
+    "jpeg artifacts")
 
 
 def rel_out(path, label="-o"):
@@ -63,16 +56,17 @@ def post_retry(path, payload, minutes=15):
 
 
 def wait(ids, timeout):
-    """Poll /history until every prompt id finished; tolerant of restarts."""
-    t0 = time.time()
+    """Poll /history until every prompt id finishes; raise on loss, failure, or timeout."""
+    t0 = time.monotonic()
     warned = False
-    while time.time() - t0 < timeout:
-        time.sleep(5)
+    failures = []
+    while time.monotonic() - t0 < timeout:
         for pid in list(ids):
             try:
                 h = json.loads(urllib.request.urlopen(f"{SERVER}/history/{pid}", timeout=20).read())
             except urllib.error.HTTPError as ex:
                 if ex.code == 404:
+                    failures.append(f"{pid}: history missing (possibly lost during restart)")
                     print("   LOST (history gone after restart)", pid[:8], flush=True)
                     ids.discard(pid)
                 continue
@@ -93,23 +87,30 @@ def wait(ids, timeout):
                                 if isinstance(m, list) and m and m[0] == "execution_error"),
                                None)
                     if err:
-                        print(f"   FAIL {pid[:8]} node {err.get('node_id')} "
-                              f"({err.get('node_type')}): {err.get('exception_message')}",
-                              flush=True)
+                        detail = (f"node {err.get('node_id')} ({err.get('node_type')}): "
+                                  f"{err.get('exception_message')}")
                     else:
-                        print("   FAIL", pid[:8], msgs[-2:], flush=True)
+                        detail = f"status={st!r}, messages={msgs[-2:]!r}"
+                    failures.append(f"{pid}: {detail}")
+                    print(f"   FAIL {pid[:8]} {detail}", flush=True)
                 else:
                     print("   ok", pid[:8], len(files), "images", flush=True)
                 ids.discard(pid)
         if not ids:
+            if failures:
+                raise RuntimeError("ComfyUI jobs did not all succeed: " + "; ".join(failures))
             return
-    print("   TIMEOUT, still queued:", len(ids), flush=True)
+        remaining = timeout - (time.monotonic() - t0)
+        if remaining <= 0:
+            break
+        time.sleep(min(5, remaining))
+    pending = ", ".join(sorted(ids))
+    details = failures + [f"still pending: {pending}"]
+    raise TimeoutError("Timed out waiting for ComfyUI jobs: " + "; ".join(details))
 
 
 def vl_text(image, instruction, max_tokens, tag, model=None):
-    """One AILab_QwenVL call through ComfyUI; returns the generated text.
-
-    `image` is a filename inside the ComfyUI input folder."""
+    """Run one AILab_QwenVL request using an image in ComfyUI's input folder."""
     api = {
         "1": {"class_type": "LoadImage", "inputs": {"image": image, "upload": "image"}},
         "2": {"class_type": "AILab_QwenVL", "inputs": {

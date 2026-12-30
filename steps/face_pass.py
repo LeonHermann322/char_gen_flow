@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Step 3b of char_gen_flow: face-detail pass over generated sheet images.
+"""Step 4 of char_gen_flow: required face-detail pass over selected sheet images.
 
 Re-denoises only the face of selected CharSheet images (Impact Pack FaceDetailer),
 conditioned on BOTH the high-detail face reference extracted from --ref-hi
@@ -17,7 +17,7 @@ to <sheet-dir>/<out-sub> (default FaceDetail); existing outputs are skipped (res
 --out-sub          subfolder of --sheet-dir for results (default: FaceDetail)
 --ref-hi           high-res reference image the face is extracted from
 --face-variants N  re-renders per source image, different seeds (default 1)
---face-denoise     FaceDetailer denoise strength (default 0.5)
+--face-denoise     FaceDetailer denoise strength (default 0.4)
 --face-guide       FaceDetailer crop guide size (default 1024)
 --chunk            images queued per wave (default 20)
 --only IDS         comma-separated scene ids to process (default: all in the cache)
@@ -84,8 +84,8 @@ def main():
     ap.add_argument("--ref-hi", required=True, help="high-res reference image")
     ap.add_argument("--face-variants", type=int, default=1,
                     help="re-renders per source image, different seeds (default 1)")
-    ap.add_argument("--face-denoise", type=float, default=0.5,
-                    help="FaceDetailer denoise strength (default 0.5)")
+    ap.add_argument("--face-denoise", type=float, default=0.4,
+                    help="FaceDetailer denoise strength (default 0.4)")
     ap.add_argument("--face-guide", type=int, default=1024,
                     help="FaceDetailer crop guide size (default 1024)")
     ap.add_argument("--chunk", type=int, default=20, help="images queued per wave (default 20)")

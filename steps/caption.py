@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Step 4 of char_gen_flow: caption curated training images.
+"""Step 5 of char_gen_flow: caption face-refined training images.
 
 -i/--input   curated image folder (the keepers picked from a sheet run)
 -o/--output  captioned folder: the images plus trigger-prefixed .txt sidecars,
@@ -16,8 +16,7 @@ trigger word must carry every permanent trait and the caption every varying one,
 why (describing a permanent trait would teach the model that it varies). For a body
 part carrying a permanent feature only its pose/contact may be captioned. clean()
 therefore only tidies spacing and punctuation - trait omission and neutral phrasing
-are carried entirely by the instruction, with no vocabulary nets by design; verify
-with a leak audit of regenerated sidecars.
+are carried entirely by the instruction, with no vocabulary nets by design.
 """
 import argparse
 import json
@@ -59,8 +58,7 @@ INSTRUCTION = (
 
 def clean(text):
     text = text.strip()
-    # spacing/punctuation tidy-up only; every wording rule (trait omission, neutral
-    # phrasing) lives in the instruction - no vocabulary nets by design (2026-12-19)
+    # Normalize formatting only; the VL instruction governs caption content.
     text = re.sub(r"\s+", " ", text)
     text = re.sub(r"\s+([,.])", r"\1", text)
     text = re.sub(r"\(\s*\)", "", text)
