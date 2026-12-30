@@ -2,7 +2,7 @@
 # imports after it are intentional; blind catches in lib/comfy are the
 # restart-tolerance pattern).
 line-length = 100
-target-version = "py313"
+target-version = "py311"
 
 [lint]
 select = ["E", "F", "W", "I", "UP", "B"]

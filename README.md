@@ -90,6 +90,6 @@ Activate it (`.venv\Scripts\Activate.ps1` in PowerShell or
 
 ```sh
 python -m pip install ruff
-ruff check --isolated --select E4,E7,E9,F .
+ruff check .
 python -m unittest discover -s tests
 ```
